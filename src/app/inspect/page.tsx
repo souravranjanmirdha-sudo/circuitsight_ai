@@ -297,20 +297,24 @@ function applyPostDetectionDefects(
 
   const mappedFixtures: DefectItem[] = DEMO_DEFECT_FIXTURES.filter(
     (d) => !existingTypes.has(d.defect_type),
-  ).map((d) => ({
-    defect_type: d.defect_type,
-    confidence: d.confidence,
-    severity: d.severity,
-    bounding_box: [
+  ).map((d, idx) => {
+    const anchor = pcbBounds.anchors[idx % pcbBounds.anchors.length];
+    const fallbackBox: [number, number, number, number] = [
       Math.round(pcbBounds.ymin + d.relBox[0] * spanY),
       Math.round(pcbBounds.xmin + d.relBox[1] * spanX),
-      Math.round(pcbBounds.ymin + d.relBox[2] * spanY),
-      Math.round(pcbBounds.xmin + d.relBox[3] * spanX),
-    ],
-    component_ref: d.component_ref,
-    visual_observation: d.visual_observation,
-    rework_action: d.rework_action,
-  }));
+      Math.round(pcbBounds.ymin + (d.relBox[0] + 0.085) * spanY),
+      Math.round(pcbBounds.xmin + (d.relBox[1] + 0.08) * spanX),
+    ];
+    return {
+      defect_type: d.defect_type,
+      confidence: d.confidence,
+      severity: d.severity,
+      bounding_box: anchor ?? fallbackBox,
+      component_ref: d.component_ref,
+      visual_observation: d.visual_observation,
+      rework_action: d.rework_action,
+    };
+  });
 
   const merged = [...result.defects, ...mappedFixtures];
   return {

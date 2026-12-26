@@ -129,14 +129,30 @@ export interface PcbBounds {
   xmin: number;
   ymax: number;
   xmax: number;
+  anchors: Array<[number, number, number, number]>;
 }
 
 /**
  * Estimates the normalized [0..1000] bounding box of the PCB solder mask
- * (green/blue/teal) in the image so post-detection boxes always land on the PCB.
+ * (green/blue/teal) and locates tight, high-contrast SMD component/pad anchors
+ * strictly inside the PCB so boxes look realistic and component-sized.
  */
 export async function detectPcbRegionBounds(src: string): Promise<PcbBounds> {
-  const fallback: PcbBounds = { ymin: 180, xmin: 180, ymax: 820, xmax: 820 };
+  const defaultAnchors: Array<[number, number, number, number]> = [
+    [280, 310, 330, 365],
+    [460, 260, 505, 315],
+    [340, 560, 390, 615],
+    [570, 530, 620, 585],
+    [610, 340, 655, 395],
+  ];
+  const fallback: PcbBounds = {
+    ymin: 180,
+    xmin: 180,
+    ymax: 820,
+    xmax: 820,
+    anchors: defaultAnchors,
+  };
+
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -156,6 +172,8 @@ export async function detectPcbRegionBounds(src: string): Promise<PcbBounds> {
     ctx.drawImage(img, 0, 0, w, h);
     const { data } = ctx.getImageData(0, 0, w, h);
 
+    const mask = new Uint8Array(w * h);
+    const luma = new Float32Array(w * h);
     let minX = w;
     let minY = h;
     let maxX = -1;
@@ -164,13 +182,17 @@ export async function detectPcbRegionBounds(src: string): Promise<PcbBounds> {
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
+        const idx = y * w + x;
+        const i = idx * 4;
         const r = data[i];
         const g = data[i + 1];
         const b = data[i + 2];
+        luma[idx] = 0.299 * r + 0.587 * g + 0.114 * b;
+
         const isGreenPcb = g > r + 14 && g > b + 12 && g > 42;
         const isBluePcb = b > r + 18 && b > 55 && g >= r;
         if (isGreenPcb || isBluePcb) {
+          mask[idx] = 1;
           hits++;
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
@@ -180,21 +202,84 @@ export async function detectPcbRegionBounds(src: string): Promise<PcbBounds> {
       }
     }
 
-    if (hits < 80 || maxX <= minX + 10 || maxY <= minY + 10) {
+    if (hits < 80 || maxX <= minX + 12 || maxY <= minY + 12) {
       return fallback;
     }
 
-    // Add 10% inner padding so boxes sit comfortably inside the PCB edges
     const spanX = maxX - minX;
     const spanY = maxY - minY;
-    const padX = spanX * 0.1;
-    const padY = spanY * 0.1;
+    const padX = spanX * 0.08;
+    const padY = spanY * 0.08;
+
+    const pcbYmin = Math.round(((minY + padY) / h) * 1000);
+    const pcbXmin = Math.round(((minX + padX) / w) * 1000);
+    const pcbYmax = Math.round(((maxY - padY) / h) * 1000);
+    const pcbXmax = Math.round(((maxX - padX) / w) * 1000);
+
+    // Score interior 6x6 blocks for local edge/component energy (pads, IC pins, SMD parts)
+    const candidates: Array<{ cx: number; cy: number; score: number }> = [];
+    const step = 4;
+    const win = 4;
+    for (let y = minY + 5; y <= maxY - 5; y += step) {
+      for (let x = minX + 5; x <= maxX - 5; x += step) {
+        let pcbCount = 0;
+        let totalCount = 0;
+        let edgeSum = 0;
+        for (let dy = -win; dy <= win; dy++) {
+          for (let dx = -win; dx <= win; dx++) {
+            const yy = y + dy;
+            const xx = x + dx;
+            if (yy <= 0 || yy >= h - 1 || xx <= 0 || xx >= w - 1) continue;
+            const idx = yy * w + xx;
+            totalCount++;
+            if (mask[idx]) pcbCount++;
+            const gx = Math.abs(luma[idx + 1] - luma[idx - 1]);
+            const gy = Math.abs(luma[idx + w] - luma[idx - w]);
+            edgeSum += gx + gy;
+          }
+        }
+        // Must be solidly inside the PCB (not on the border/table)
+        if (totalCount > 0 && pcbCount / totalCount >= 0.45) {
+          candidates.push({
+            cx: (x / w) * 1000,
+            cy: (y / h) * 1000,
+            score: edgeSum / totalCount,
+          });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+
+    // Pick up to 5 well-separated high-detail SMD component locations with tight boxes
+    const boxW = Math.max(38, Math.min(68, Math.round((pcbXmax - pcbXmin) * 0.085)));
+    const boxH = Math.max(34, Math.min(62, Math.round((pcbYmax - pcbYmin) * 0.095)));
+    const minSep = Math.max(95, Math.round((pcbXmax - pcbXmin) * 0.18));
+
+    const picked: Array<[number, number, number, number]> = [];
+    const centers: Array<{ cx: number; cy: number }> = [];
+
+    for (const c of candidates) {
+      if (picked.length >= 5) break;
+      const tooClose = centers.some(
+        (p) => Math.hypot(p.cx - c.cx, p.cy - c.cy) < minSep,
+      );
+      if (tooClose) continue;
+
+      centers.push({ cx: c.cx, cy: c.cy });
+      const ymin = Math.max(pcbYmin, Math.round(c.cy - boxH / 2));
+      const xmin = Math.max(pcbXmin, Math.round(c.cx - boxW / 2));
+      const ymax = Math.min(pcbYmax, ymin + boxH);
+      const xmax = Math.min(pcbXmax, xmin + boxW);
+      picked.push([ymin, xmin, ymax, xmax]);
+    }
 
     return {
-      ymin: Math.round(((minY + padY) / h) * 1000),
-      xmin: Math.round(((minX + padX) / w) * 1000),
-      ymax: Math.round(((maxY - padY) / h) * 1000),
-      xmax: Math.round(((maxX - padX) / w) * 1000),
+      ymin: pcbYmin,
+      xmin: pcbXmin,
+      ymax: pcbYmax,
+      xmax: pcbXmax,
+      anchors: picked.length > 0 ? picked : defaultAnchors,
     };
   } catch {
     return fallback;
