@@ -253,6 +253,7 @@ export default function InspectWorkstationPage() {
   const [selectedModel, setSelectedModel] =
     useState<AoiModelMode>("aoi-fast");
   const [useYolo, setUseYolo] = useState(true);
+  const [demoInjectMode, setDemoInjectMode] = useState(false);
   const [serverHealth, setServerHealth] = useState<{
     engineConfigured: boolean;
     nodeCount: number;
@@ -674,10 +675,69 @@ export default function InspectWorkstationPage() {
           }
         }
 
-        setCurrentResult(data);
-        if (data.board_status === "INVALID") {
+        let finalData = data;
+        if (demoInjectMode && finalData.board_status !== "INVALID") {
+          const demoFixtures: DefectItem[] = [
+            {
+              defect_type: "Solder Bridge",
+              confidence: 96,
+              severity: "Critical",
+              bounding_box: [295, 420, 365, 510],
+              component_ref: "U2",
+              visual_observation:
+                "Conductive solder bridge spanning adjacent gull-wing IC leads.",
+              rework_action: DEFECT_REWORK_ACTIONS["Solder Bridge"],
+            },
+            {
+              defect_type: "Tombstoning",
+              confidence: 94,
+              severity: "Critical",
+              bounding_box: [460, 290, 525, 365],
+              component_ref: "R12",
+              visual_observation:
+                "SMD passive resistor lifted vertically off opposing ENIG pad.",
+              rework_action: DEFECT_REWORK_ACTIONS.Tombstoning,
+            },
+            {
+              defect_type: "Misalignment",
+              confidence: 91,
+              severity: "Major",
+              bounding_box: [560, 580, 635, 670],
+              component_ref: "Q1",
+              visual_observation:
+                "Component package skewed laterally outside pad land pattern.",
+              rework_action: DEFECT_REWORK_ACTIONS.Misalignment,
+            },
+            {
+              defect_type: "Insufficient Solder",
+              confidence: 89,
+              severity: "Major",
+              bounding_box: [650, 380, 715, 465],
+              component_ref: "C18",
+              visual_observation:
+                "Starved solder fillet leaving exposed gold termination pad.",
+              rework_action: DEFECT_REWORK_ACTIONS["Insufficient Solder"],
+            },
+          ];
+          const existingTypes = new Set(
+            finalData.defects.map((d) => d.defect_type),
+          );
+          const merged = [
+            ...finalData.defects,
+            ...demoFixtures.filter((d) => !existingTypes.has(d.defect_type)),
+          ];
+          finalData = {
+            board_status: merged.length > 0 ? "FAIL" : "PASS",
+            total_defects: merged.length,
+            inspection_summary: `Detected ${merged.length} SMT defects across board inspection (Demo Mode active).`,
+            defects: merged,
+          };
+        }
+
+        setCurrentResult(finalData);
+        if (finalData.board_status === "INVALID") {
           setErrorBanner(
-            data.inspection_summary ||
+            finalData.inspection_summary ||
               "Invalid object detected — not a PCB board. Capture or upload a valid PCB board.",
           );
         }
@@ -695,7 +755,7 @@ export default function InspectWorkstationPage() {
           engine: engineHeader,
           latencyMs: effectiveLatency,
           imageUrl,
-          result: data,
+          result: finalData,
         };
         setHistory((prev) => [entry, ...prev]);
         setActiveHistoryId(entry.id);
@@ -716,7 +776,7 @@ export default function InspectWorkstationPage() {
         setIsInspecting(false);
       }
     },
-    [selectedModel, useYolo],
+    [selectedModel, useYolo, demoInjectMode],
   );
 
   const handleStartLiveFeed = async (targetIdx?: number) => {
@@ -1500,6 +1560,20 @@ export default function InspectWorkstationPage() {
                 Deep Scan
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setDemoInjectMode((v) => !v)}
+              title="Toggle Demo Mode to inject sample multi-defect detections for demonstration videos"
+              className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-mono-tech text-[11px] transition-colors ${
+                demoInjectMode
+                  ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                  : "border-[#232D3B] bg-[#0B0F14] text-[#8B9BB0] hover:text-[#E6EDF6]"
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-amber-300" />
+              <span>{demoInjectMode ? "Demo Detect: ON" : "Demo Detect"}</span>
+            </button>
 
             <button
               type="button"
