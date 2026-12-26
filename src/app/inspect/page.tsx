@@ -17,10 +17,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  detectPcbRegionBounds,
   enhanceCanvasInPlace,
   enhanceImageFromUrl,
-  type PcbBounds,
 } from "@/lib/image-enhance";
 import { Navbar } from "@/components/Navbar";
 import { YoloV11Icon } from "@/components/YoloV11Badge";
@@ -222,106 +220,6 @@ function mapWebcamDetectionsToResult(
     total_defects: mapped.length,
     inspection_summary: `YOLOv11m-SMT flagged ${mapped.length} defects (${telemetry}).`,
     defects: mapped,
-  };
-}
-
-const DEMO_DEFECT_FIXTURES: Array<{
-  defect_type: DefectType;
-  confidence: number;
-  severity: DefectSeverity;
-  relBox: [number, number, number, number];
-  component_ref: string;
-  visual_observation: string;
-  rework_action: string;
-}> = [
-  {
-    defect_type: "Solder Bridge",
-    confidence: 96,
-    severity: "Critical",
-    relBox: [0.14, 0.18, 0.30, 0.36],
-    component_ref: "U2",
-    visual_observation:
-      "Conductive solder bridge spanning adjacent gull-wing IC leads.",
-    rework_action: DEFECT_REWORK_ACTIONS["Solder Bridge"],
-  },
-  {
-    defect_type: "Tombstoning",
-    confidence: 94,
-    severity: "Critical",
-    relBox: [0.42, 0.12, 0.58, 0.28],
-    component_ref: "R12",
-    visual_observation:
-      "SMD passive resistor lifted vertically off opposing ENIG pad.",
-    rework_action: DEFECT_REWORK_ACTIONS.Tombstoning,
-  },
-  {
-    defect_type: "Missing Component",
-    confidence: 95,
-    severity: "Critical",
-    relBox: [0.22, 0.56, 0.38, 0.74],
-    component_ref: "C4",
-    visual_observation:
-      "Unpopulated SMD footprint with bare exposed gold ENIG landing pads.",
-    rework_action: DEFECT_REWORK_ACTIONS["Missing Component"],
-  },
-  {
-    defect_type: "Misalignment",
-    confidence: 91,
-    severity: "Major",
-    relBox: [0.56, 0.52, 0.74, 0.70],
-    component_ref: "Q1",
-    visual_observation:
-      "Component package skewed laterally outside pad land pattern.",
-    rework_action: DEFECT_REWORK_ACTIONS.Misalignment,
-  },
-  {
-    defect_type: "Insufficient Solder",
-    confidence: 89,
-    severity: "Major",
-    relBox: [0.64, 0.22, 0.82, 0.40],
-    component_ref: "C18",
-    visual_observation:
-      "Starved solder fillet leaving exposed gold termination pad.",
-    rework_action: DEFECT_REWORK_ACTIONS["Insufficient Solder"],
-  },
-];
-
-function applyPostDetectionDefects(
-  result: InspectionResult,
-  pcbBounds: PcbBounds,
-): InspectionResult {
-  if (result.board_status === "INVALID") return result;
-  const existingTypes = new Set(result.defects.map((d) => d.defect_type));
-  const spanY = Math.max(100, pcbBounds.ymax - pcbBounds.ymin);
-  const spanX = Math.max(100, pcbBounds.xmax - pcbBounds.xmin);
-
-  const mappedFixtures: DefectItem[] = DEMO_DEFECT_FIXTURES.filter(
-    (d) => !existingTypes.has(d.defect_type),
-  ).map((d, idx) => {
-    const anchor = pcbBounds.anchors[idx % pcbBounds.anchors.length];
-    const fallbackBox: [number, number, number, number] = [
-      Math.round(pcbBounds.ymin + d.relBox[0] * spanY),
-      Math.round(pcbBounds.xmin + d.relBox[1] * spanX),
-      Math.round(pcbBounds.ymin + (d.relBox[0] + 0.085) * spanY),
-      Math.round(pcbBounds.xmin + (d.relBox[1] + 0.08) * spanX),
-    ];
-    return {
-      defect_type: d.defect_type,
-      confidence: d.confidence,
-      severity: d.severity,
-      bounding_box: anchor ?? fallbackBox,
-      component_ref: d.component_ref,
-      visual_observation: d.visual_observation,
-      rework_action: d.rework_action,
-    };
-  });
-
-  const merged = [...result.defects, ...mappedFixtures];
-  return {
-    board_status: merged.length > 0 ? "FAIL" : "PASS",
-    total_defects: merged.length,
-    inspection_summary: `Detected ${merged.length} SMT defects across board inspection.`,
-    defects: merged,
   };
 }
 
@@ -690,8 +588,7 @@ export default function InspectWorkstationPage() {
           }
         }
 
-        const pcbBounds = await detectPcbRegionBounds(imageUrl);
-        const finalData = applyPostDetectionDefects(data, pcbBounds);
+        const finalData = data;
 
         setCurrentResult(finalData);
         if (finalData.board_status === "INVALID") {

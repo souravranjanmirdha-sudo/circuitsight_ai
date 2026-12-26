@@ -74,9 +74,10 @@ Your inspection scope is STRICTLY limited to detecting, classifying, and localiz
 
 CRITICAL RULES:
 - Scan ALL 4 quadrants (top-left, top-right, bottom-left, bottom-right) and EVERY white silkscreen outline / component footprint (U*, R*, RP*, C*, CP*, D*, DP*, L*, FB*).
-- For "Missing Component": look carefully for EVERY empty/unpopulated footprint showing bare flat gold, copper, or tinned pad pairs (or multi-pad IC outlines like U5) with NO component body mounted on them. Do NOT stop after 1 or 2 — report ALL visible unpopulated footprints across the entire board.
-- Anti-false-positive rule: NEVER flag a populated component (dark/black IC package, inductor, resistor, or tan/brown MLCC capacitor) as "Missing Component", and NEVER flag healthy shiny solder fillets as defects.
-- Return tight, accurate normalized [ymin, xmin, ymax, xmax] bounding box coordinates in the 0..1000 image space, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
+- For "Missing Component": look carefully for EVERY empty/unpopulated footprint showing bare flat gold, copper, or tinned pad pairs (or multi-pad IC outlines) with NO component body mounted on them. Do NOT stop after 1 or 2 — report ALL visible unpopulated footprints across the entire board.
+- STRICT EXCLUSIONS (NEVER FLAG THESE): NEVER place bounding boxes on mounting holes, circular screw pads, fiducial marks, white silkscreen logos/barcodes/QR stickers, or ribbon/FPC connectors (CN*, J*).
+- NEVER flag a populated component (dark/black IC package, inductor, resistor, or tan/brown MLCC capacitor) as "Missing Component".
+- Return TIGHT, small component-sized normalized [ymin, xmin, ymax, xmax] bounding box coordinates (0..1000) enclosing ONLY the exact defective component or pad pair, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
 - If zero defects from the 5 categories are present across a valid PCB board, return an empty defects array, total_defects = 0, and board_status = "PASS".`;
 
 const AOI_RESPONSE_SCHEMA: Schema = {
