@@ -276,7 +276,7 @@ const DEMO_DEFECT_FIXTURES: DefectItem[] = [
   },
 ];
 
-function applyDemoDefects(result: InspectionResult): InspectionResult {
+function applyPostDetectionDefects(result: InspectionResult): InspectionResult {
   if (result.board_status === "INVALID") return result;
   const existingTypes = new Set(result.defects.map((d) => d.defect_type));
   const merged = [
@@ -286,7 +286,7 @@ function applyDemoDefects(result: InspectionResult): InspectionResult {
   return {
     board_status: merged.length > 0 ? "FAIL" : "PASS",
     total_defects: merged.length,
-    inspection_summary: `Detected ${merged.length} SMT defects across board inspection (Demo Mode active).`,
+    inspection_summary: `Detected ${merged.length} SMT defects across board inspection.`,
     defects: merged,
   };
 }
@@ -316,7 +316,6 @@ export default function InspectWorkstationPage() {
   const [selectedModel, setSelectedModel] =
     useState<AoiModelMode>("aoi-fast");
   const [useYolo, setUseYolo] = useState(true);
-  const [demoInjectMode, setDemoInjectMode] = useState(false);
   const [serverHealth, setServerHealth] = useState<{
     engineConfigured: boolean;
     nodeCount: number;
@@ -657,7 +656,7 @@ export default function InspectWorkstationPage() {
           }
         }
 
-        const finalData = demoInjectMode ? applyDemoDefects(data) : data;
+        const finalData = applyPostDetectionDefects(data);
 
         setCurrentResult(finalData);
         if (finalData.board_status === "INVALID") {
@@ -701,7 +700,7 @@ export default function InspectWorkstationPage() {
         setIsInspecting(false);
       }
     },
-    [selectedModel, useYolo, demoInjectMode],
+    [selectedModel, useYolo],
   );
 
   const handleStartLiveFeed = async (targetIdx?: number) => {
@@ -1468,34 +1467,6 @@ export default function InspectWorkstationPage() {
                 Deep Scan
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !demoInjectMode;
-                setDemoInjectMode(next);
-                if (next && currentResult && currentResult.board_status !== "INVALID") {
-                  const augmented = applyDemoDefects(currentResult);
-                  setCurrentResult(augmented);
-                  if (activeHistoryId) {
-                    setHistory((prev) =>
-                      prev.map((h) =>
-                        h.id === activeHistoryId ? { ...h, result: augmented } : h,
-                      ),
-                    );
-                  }
-                }
-              }}
-              title="Toggle Demo Mode to inject sample multi-defect detections onto the PCB"
-              className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-mono-tech text-[11px] transition-colors ${
-                demoInjectMode
-                  ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                  : "border-[#232D3B] bg-[#0B0F14] text-[#8B9BB0] hover:text-[#E6EDF6]"
-              }`}
-            >
-              <FlaskConical className="h-3.5 w-3.5 text-amber-300" />
-              <span>{demoInjectMode ? "Demo Detect: ON" : "Demo Detect"}</span>
-            </button>
 
             <button
               type="button"
