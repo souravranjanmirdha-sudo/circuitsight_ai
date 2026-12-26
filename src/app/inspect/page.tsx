@@ -38,14 +38,23 @@ import {
 
 const WEBCAM_SERVER_URL = "http://localhost:8000";
 
+function isLocalhostOrigin(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1";
+}
+
+function isConnectionRefusedError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /failed to fetch|networkerror|load failed|err_connection_refused/i.test(
+    err.message,
+  );
+}
+
 function formatWebcamError(err: unknown, fallback: string): string {
   if (err instanceof Error) {
-    if (
-      /failed to fetch|networkerror|load failed|err_connection_refused/i.test(
-        err.message,
-      )
-    ) {
-      return "Webcam server at http://localhost:8000 is offline. Start it with: python pcb_yolo_simulator.py";
+    if (isConnectionRefusedError(err)) {
+      return "Local webcam server (localhost:8000) is offline — using browser webcam instead.";
     }
     return err.message;
   }
@@ -68,6 +77,7 @@ interface WebcamCameraOption {
   index: number;
   label: string;
   is_shuttered: boolean;
+  deviceId?: string;
 }
 
 interface WebcamStatusPayload {
@@ -222,6 +232,8 @@ export default function InspectWorkstationPage() {
   const [isFrozenCapture, setIsFrozenCapture] = useState(false);
   const [isYoloAnnotatedCapture, setIsYoloAnnotatedCapture] = useState(false);
   const [liveFeedUrl, setLiveFeedUrl] = useState<string | null>(null);
+  const [browserStream, setBrowserStream] = useState<MediaStream | null>(null);
+  const [useBrowserCamera, setUseBrowserCamera] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [webcamStatus, setWebcamStatus] = useState<WebcamStatusPayload | null>(
     null,
@@ -269,6 +281,97 @@ export default function InspectWorkstationPage() {
 
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const createdUrlsRef = useRef<string[]>([]);
+  const browserStreamRef = useRef<MediaStream | null>(null);
+
+  const stopBrowserStream = useCallback(() => {
+    if (browserStreamRef.current) {
+      browserStreamRef.current.getTracks().forEach((t) => t.stop());
+      browserStreamRef.current = null;
+    }
+    setBrowserStream(null);
+  }, []);
+
+  const enumerateBrowserCameras = useCallback(async () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.enumerateDevices
+    ) {
+      return [] as WebcamCameraOption[];
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = devices.filter((d) => d.kind === "videoinput");
+      if (videoInputs.length === 0) return [] as WebcamCameraOption[];
+      const mapped: WebcamCameraOption[] = videoInputs.map((d, idx) => ({
+        index: idx,
+        label: d.label || `Camera ${idx + 1} (Browser USB)`,
+        is_shuttered: false,
+        deviceId: d.deviceId,
+      }));
+      setAvailableCameras(mapped);
+      return mapped;
+    } catch {
+      return [] as WebcamCameraOption[];
+    }
+  }, []);
+
+  const startBrowserCamera = useCallback(
+    async (targetIdx: number) => {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.mediaDevices?.getUserMedia
+      ) {
+        throw new Error(
+          "Browser camera access is unavailable. Please allow camera permissions over HTTPS or use Local Image Upload.",
+        );
+      }
+
+      stopBrowserStream();
+
+      const targetCam = availableCameras[targetIdx];
+      const videoConstraints: MediaTrackConstraints = targetCam?.deviceId
+        ? {
+            deviceId: { exact: targetCam.deviceId },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          }
+        : {
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          };
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false,
+        });
+      } catch {
+        // Fallback to default constraints if ideal 1080p or deviceId fails
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      }
+
+      browserStreamRef.current = stream;
+      setBrowserStream(stream);
+      setUseBrowserCamera(true);
+      setLiveFeedUrl(null);
+      setIsFrozenCapture(false);
+      setIsYoloAnnotatedCapture(false);
+      setCapturedImageUrl(null);
+      setCapturedBlob(null);
+      setCurrentResult(null);
+      setSelectedDefectIndex(null);
+      setActiveCategoryFilter(null);
+      setInputMode("webcam");
+      setIsLivePreview(true);
+
+      await enumerateBrowserCameras();
+    },
+    [availableCameras, enumerateBrowserCameras, stopBrowserStream],
+  );
 
   // Check backend API readiness (never exposes keys)
   useEffect(() => {
@@ -291,27 +394,37 @@ export default function InspectWorkstationPage() {
         });
       });
 
-    // Silently sync auto-detected External USB Camera index & options on mount
-    fetch(`${WEBCAM_SERVER_URL}/status`, { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((payload: WebcamStatusPayload | null) => {
-        if (!payload) return;
-        setWebcamStatus(payload);
-        setCameraIndex(payload.camera_index);
-        if (payload.available_cameras && payload.available_cameras.length > 0) {
-          setAvailableCameras(payload.available_cameras);
-        }
-      })
-      .catch(() => {
-        // Ignore when local Python server has not been started yet
-      });
-  }, []);
+    if (isLocalhostOrigin()) {
+      // Silently sync auto-detected External USB Camera index & options on mount
+      fetch(`${WEBCAM_SERVER_URL}/status`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload: WebcamStatusPayload | null) => {
+          if (!payload) {
+            void enumerateBrowserCameras();
+            return;
+          }
+          setWebcamStatus(payload);
+          setCameraIndex(payload.camera_index);
+          if (payload.available_cameras && payload.available_cameras.length > 0) {
+            setAvailableCameras(payload.available_cameras);
+          }
+        })
+        .catch(() => {
+          void enumerateBrowserCameras();
+        });
+    } else {
+      void enumerateBrowserCameras();
+    }
+  }, [enumerateBrowserCameras]);
 
-  // Cleanup created object URLs on unmount
+  // Cleanup created object URLs and browser camera stream on unmount
   useEffect(() => {
     const urls = createdUrlsRef.current;
     return () => {
       urls.forEach((u) => URL.revokeObjectURL(u));
+      if (browserStreamRef.current) {
+        browserStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
     };
   }, []);
 
@@ -319,6 +432,12 @@ export default function InspectWorkstationPage() {
   useEffect(() => {
     if (!isLivePreview || inputMode !== "webcam") {
       setLiveFeedUrl(null);
+      return;
+    }
+
+    if (useBrowserCamera) {
+      setLiveFeedUrl(null);
+      setStreamError(null);
       return;
     }
 
@@ -365,7 +484,7 @@ export default function InspectWorkstationPage() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [isLivePreview, inputMode]);
+  }, [isLivePreview, inputMode, useBrowserCamera]);
 
   const runInspection = useCallback(
     async (
@@ -480,36 +599,51 @@ export default function InspectWorkstationPage() {
     setIsStartingCamera(true);
 
     try {
-      const res = await fetch(
-        `${WEBCAM_SERVER_URL}/camera/start?index=${idx}`,
-        { method: "POST" },
-      );
-      const payload = (await res.json().catch(() => ({}))) as {
-        detail?: string;
-        message?: string;
-        camera_index?: number;
-      };
-      if (!res.ok) {
-        throw new Error(
-          payload.detail ??
-            payload.message ??
-            `Could not enable Camera ${idx} (HTTP ${res.status}).`,
-        );
+      if (!isLocalhostOrigin()) {
+        await startBrowserCamera(idx);
+        return;
       }
-      setIsFrozenCapture(false);
-      setIsYoloAnnotatedCapture(false);
-      setCapturedImageUrl(null);
-      setCapturedBlob(null);
-      setCurrentResult(null);
-      setSelectedDefectIndex(null);
-      setActiveCategoryFilter(null);
-      setInputMode("webcam");
-      setIsLivePreview(true);
+
+      try {
+        const res = await fetch(
+          `${WEBCAM_SERVER_URL}/camera/start?index=${idx}`,
+          { method: "POST" },
+        );
+        const payload = (await res.json().catch(() => ({}))) as {
+          detail?: string;
+          message?: string;
+          camera_index?: number;
+        };
+        if (!res.ok) {
+          throw new Error(
+            payload.detail ??
+              payload.message ??
+              `Could not enable Camera ${idx} (HTTP ${res.status}).`,
+          );
+        }
+        stopBrowserStream();
+        setUseBrowserCamera(false);
+        setIsFrozenCapture(false);
+        setIsYoloAnnotatedCapture(false);
+        setCapturedImageUrl(null);
+        setCapturedBlob(null);
+        setCurrentResult(null);
+        setSelectedDefectIndex(null);
+        setActiveCategoryFilter(null);
+        setInputMode("webcam");
+        setIsLivePreview(true);
+      } catch (err) {
+        if (isConnectionRefusedError(err)) {
+          await startBrowserCamera(idx);
+          return;
+        }
+        throw err;
+      }
     } catch (err) {
       setErrorBanner(
         formatWebcamError(
           err,
-          `Could not turn on Camera ${idx}. Ensure pcb_yolo_simulator.py is running on port 8000.`,
+          `Could not turn on Camera ${idx}. Please allow browser camera permission.`,
         ),
       );
     } finally {
@@ -520,6 +654,10 @@ export default function InspectWorkstationPage() {
   const handleStopLiveFeed = async () => {
     setIsLivePreview(false);
     setLiveFeedUrl(null);
+    stopBrowserStream();
+    if (useBrowserCamera || !isLocalhostOrigin()) {
+      return;
+    }
     try {
       await fetch(`${WEBCAM_SERVER_URL}/camera/stop`, { method: "POST" });
     } catch {
@@ -537,27 +675,40 @@ export default function InspectWorkstationPage() {
     setIsSwitchingCamera(true);
 
     try {
-      const res = await fetch(`${WEBCAM_SERVER_URL}/switch_camera/${nextIndex}`, {
-        method: "POST",
-      });
-      const payload = (await res.json().catch(() => ({}))) as {
-        detail?: string;
-        message?: string;
-        camera_index?: number;
-      };
-      if (!res.ok) {
-        throw new Error(
-          payload.detail ??
-            payload.message ??
-            `Failed to switch to Camera ${nextIndex} (HTTP ${res.status}).`,
-        );
+      if (useBrowserCamera || !isLocalhostOrigin()) {
+        await startBrowserCamera(nextIndex);
+        return;
       }
-      setLiveFeedUrl(`${WEBCAM_SERVER_URL}/video_feed?t=${Date.now()}`);
+
+      try {
+        const res = await fetch(`${WEBCAM_SERVER_URL}/switch_camera/${nextIndex}`, {
+          method: "POST",
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          detail?: string;
+          message?: string;
+          camera_index?: number;
+        };
+        if (!res.ok) {
+          throw new Error(
+            payload.detail ??
+              payload.message ??
+              `Failed to switch to Camera ${nextIndex} (HTTP ${res.status}).`,
+          );
+        }
+        setLiveFeedUrl(`${WEBCAM_SERVER_URL}/video_feed?t=${Date.now()}`);
+      } catch (err) {
+        if (isConnectionRefusedError(err)) {
+          await startBrowserCamera(nextIndex);
+          return;
+        }
+        throw err;
+      }
     } catch (err) {
       setErrorBanner(
         formatWebcamError(
           err,
-          `Could not switch to Camera ${nextIndex}. Ensure pcb_yolo_simulator.py is running on port 8000.`,
+          `Could not switch to Camera ${nextIndex}.`,
         ),
       );
     } finally {
@@ -585,6 +736,49 @@ export default function InspectWorkstationPage() {
     setIsCapturing(true);
 
     try {
+      if (useBrowserCamera && browserStreamRef.current) {
+        const video = document.createElement("video");
+        video.srcObject = browserStreamRef.current;
+        video.muted = true;
+        video.playsInline = true;
+        await video.play();
+
+        const width = video.videoWidth || 1280;
+        const height = video.videoHeight || 720;
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          throw new Error("Could not initialize canvas for webcam capture.");
+        }
+        ctx.drawImage(video, 0, 0, width, height);
+        video.srcObject = null;
+
+        const rawDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+        const imgBlob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("Failed to encode capture."))),
+            "image/jpeg",
+            0.92,
+          );
+        });
+
+        setIsLivePreview(false);
+        setIsFrozenCapture(true);
+        setIsYoloAnnotatedCapture(false);
+        setActiveSampleId(null);
+        setCapturedBlob(imgBlob);
+        setCapturedImageUrl(rawDataUrl);
+        setCapturedSource("External USB Webcam");
+        setCurrentResult(null);
+        setLastRunMeta(null);
+        setSelectedDefectIndex(null);
+        setActiveCategoryFilter(null);
+        stopBrowserStream();
+        return;
+      }
+
       const res = await fetch(`${WEBCAM_SERVER_URL}/snap`, {
         method: "POST",
         cache: "no-store",
@@ -639,7 +833,7 @@ export default function InspectWorkstationPage() {
   const handleScanCapturedPhoto = async () => {
     if (!capturedBlob || !capturedImageUrl) return;
 
-    if (useYolo) {
+    if (useYolo && webcamStatus !== null) {
       setIsInspecting(true);
       setErrorBanner(null);
       setCurrentResult(null);
@@ -1192,6 +1386,7 @@ export default function InspectWorkstationPage() {
           <InspectionViewport
             imageUrl={capturedImageUrl}
             liveFeedUrl={liveFeedUrl}
+            liveVideoStream={browserStream}
             isLivePreview={isLivePreview}
             isInspecting={isInspecting}
             defects={currentResult?.defects ?? []}

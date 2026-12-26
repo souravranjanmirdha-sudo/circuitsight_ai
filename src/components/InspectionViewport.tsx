@@ -27,6 +27,7 @@ import {
 interface InspectionViewportProps {
   imageUrl: string | null;
   liveFeedUrl: string | null;
+  liveVideoStream?: MediaStream | null;
   isLivePreview: boolean;
   isInspecting: boolean;
   defects: DefectItem[];
@@ -43,6 +44,7 @@ interface InspectionViewportProps {
 export function InspectionViewport({
   imageUrl,
   liveFeedUrl,
+  liveVideoStream = null,
   isLivePreview,
   isInspecting,
   defects,
@@ -57,6 +59,17 @@ export function InspectionViewport({
 }: InspectionViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    if (isLivePreview && liveVideoStream) {
+      videoEl.srcObject = liveVideoStream;
+    } else {
+      videoEl.srcObject = null;
+    }
+  }, [isLivePreview, liveVideoStream]);
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -87,6 +100,9 @@ export function InspectionViewport({
   }, [isInspecting]);
 
   const activeMediaUrl = isLivePreview ? liveFeedUrl : imageUrl;
+  const hasActiveMedia = Boolean(
+    activeMediaUrl || (isLivePreview && liveVideoStream),
+  );
 
   const handleZoomDelta = (delta: number) => {
     setZoom((prev) => {
@@ -102,14 +118,14 @@ export function InspectionViewport({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    if (!activeMediaUrl) return;
+    if (!hasActiveMedia) return;
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.2 : -0.2;
     handleZoomDelta(delta);
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (!activeMediaUrl) return;
+    if (!hasActiveMedia) return;
     if ((e.target as HTMLElement).closest("[data-defect-box='true']")) return;
     setIsPanning(true);
     dragStartRef.current = {
@@ -253,7 +269,7 @@ export function InspectionViewport({
         onDragLeave={() => setIsDragOver(false)}
         onDrop={handleDrop}
         className={`aoi-grid-bg relative flex flex-1 items-center justify-center overflow-hidden bg-[#0B0F14] select-none ${
-          activeMediaUrl ? "cursor-grab active:cursor-grabbing" : ""
+          hasActiveMedia ? "cursor-grab active:cursor-grabbing" : ""
         } ${isDragOver ? "ring-2 ring-inset ring-emerald-400" : ""}`}
       >
         <input
@@ -271,7 +287,7 @@ export function InspectionViewport({
           }}
         />
 
-        {activeMediaUrl ? (
+        {hasActiveMedia ? (
           <div
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -280,26 +296,42 @@ export function InspectionViewport({
             className="relative inline-flex max-h-full max-w-full items-center justify-center transition-transform duration-75"
           >
             {/* PCB Image or Stream */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={activeMediaUrl}
-              alt="PCB Optical Inspection Target"
-              draggable={false}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (img.naturalWidth && img.naturalHeight) {
-                  setNaturalDims({ w: img.naturalWidth, h: img.naturalHeight });
-                }
-              }}
-              onError={() => {
-                if (isLivePreview) {
-                  onStreamError(
-                    "External USB Webcam MJPEG stream unavailable. Make sure python pcb_yolo_simulator.py is running on http://localhost:8000.",
-                  );
-                }
-              }}
-              className="max-h-[calc(100vh-18rem)] w-auto max-w-full rounded-sm object-contain shadow-2xl"
-            />
+            {isLivePreview && liveVideoStream ? (
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && v.videoHeight) {
+                    setNaturalDims({ w: v.videoWidth, h: v.videoHeight });
+                  }
+                }}
+                className="max-h-[calc(100vh-18rem)] w-auto max-w-full rounded-sm object-contain shadow-2xl"
+              />
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={activeMediaUrl ?? ""}
+                alt="PCB Optical Inspection Target"
+                draggable={false}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth && img.naturalHeight) {
+                    setNaturalDims({ w: img.naturalWidth, h: img.naturalHeight });
+                  }
+                }}
+                onError={() => {
+                  if (isLivePreview) {
+                    onStreamError(
+                      "External USB Webcam MJPEG stream unavailable.",
+                    );
+                  }
+                }}
+                className="max-h-[calc(100vh-18rem)] w-auto max-w-full rounded-sm object-contain shadow-2xl"
+              />
+            )}
 
             {/* Bounding Box Defect Overlay Layer (aligned 1:1 with the rendered image) */}
             {!isLivePreview && showBoxes && visibleDefects.length > 0 && (
