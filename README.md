@@ -8,7 +8,7 @@ Full-stack Automated Optical Inspection (AOI) web application combining an inter
 
 - **3D Hardware Showcase (`/`):** Interactive scroll-driven Three.js stage featuring a solder-mask green (`#0D5C36`) PCB with gold ENIG pads, copper trace planes, white silkscreen markings, and 3D SMD components (LQFP-48, SOIC-8, QFN-16, MLCC capacitors, SMD resistors, crystal oscillator) that smoothly assemble and explode on scroll.
 - **Live AOI Inspection Workstation (`/inspect`):**
-  - **1080p USB Webcam Live Feed:** Connect an external 1080p USB webcam for real-time PCB inspection, with one-click **"Capture & Inspect PCB"**.
+  - **1080p USB Webcam Live Feed:** Connect an external 1080p USB webcam directly in the browser (`getUserMedia`, works on Vercel without a local server) or via optional local `pcb_yolo_simulator.py`, with automatic capture sharpening & blur clearing.
   - **Drag-and-Drop / Local Image Upload & Sample PCB Presets:** Instant testing with local JPG/PNG/WebP PCB photos or 3 built-in **"Load Sample PCB"** test presets (*Board #01: Solder Bridge & Tombstoning on R12/U2*, *Board #02: Missing Component & Misalignment on C4/Q1*, and *Board #03: Clean Pass Board*).
   - **5-Defect Structured Output Engine (`/api/inspect`):** Uses `@google/genai` (`gemini-2.5-flash` or `gemini-2.5-pro`) with strict JSON Schema structured outputs restricted exclusively to:
     1. `Solder Bridge`
@@ -18,7 +18,7 @@ Full-stack Automated Optical Inspection (AOI) web application combining an inter
     5. `Insufficient Solder`
   - **Interactive Defect Canvas:** Zoom/pan viewport with corner-bracket bounding boxes (`[ymin, xmin, ymax, xmax]` 0–1000 normalized), box visibility toggle, and click-to-pulse defect highlighting synced with diagnostic rework cards.
   - **Modular YOLOv11 Hook:** Set `YOLO_API_URL` in `.env.local` to enable optional local YOLOv11 candidate pre-screening alongside Gemini.
-  - **Session QA Log & Export:** In-session inspection history across all 5 defect categories with one-click **JSON** and **CSV** QA report downloads.
+  - **Session QA Log, Pareto & SPC Analytics:** In-session inspection history with **Pareto (80/20)** defect prioritization, **SPC `c`-chart** drift monitoring, and one-click **JSON** / **CSV** QA report downloads.
 
 ---
 
@@ -53,11 +53,11 @@ Open [http://localhost:3000](http://localhost:3000) in your browser (or go strai
 
 ## 1080p USB Webcam Setup
 
-This workstation uses a **1080p External USB Webcam** for live PCB image capture instead of an ESP32-CAM.
+This workstation uses a **1080p External USB Webcam** for live PCB image capture directly in the browser (no extra microcontroller or local bridge required when deployed).
 
 ### Bench Setup & Lighting
 
-1. **Connect the Webcam:** Plug your 1080p USB webcam into the host machine and ensure it is accessible by the inspection stream (e.g. `python pcb_yolo_simulator.py` serving on `http://localhost:8000`).
+1. **Connect the Webcam:** Plug your 1080p USB webcam into your computer, open `/inspect`, allow camera permission in your browser, and select the webcam from the **Source** dropdown. *(Optional: for local YOLOv11m OpenCV streaming, you can also run `python pcb_yolo_simulator.py` on `http://localhost:8000`.)*
 2. **Positioning & Focus (~10–15 cm):** Mount the 1080p webcam **~10–15 cm** above the PCB under test and adjust focus (or enable autofocus/macro distance) until IC pins and silkscreen markings are sharp.
 3. **Lighting:** Use diffused overhead/angled desk illumination (~30–45°) over a matte ESD mat to avoid harsh specular reflections on solder fillets.
 
