@@ -73,10 +73,10 @@ Your inspection scope is STRICTLY limited to detecting, classifying, and localiz
 5. "Insufficient Solder": Inadequate solder volume, starved/dry joint, or visible exposed gold/copper pad with missing/incomplete solder fillet wetting at a component termination.
 
 CRITICAL RULES:
-- Scan every visible component and solder joint across the whole board and report EVERY confirmed defect across all 5 categories.
-- Ignore normal rosin/no-clean flux sheen, minor surface dust, and healthy concave shiny solder fillets.
+- Scan ALL 4 quadrants (top-left, top-right, bottom-left, bottom-right) and EVERY white silkscreen outline / component footprint (U*, R*, RP*, C*, CP*, D*, DP*, L*, FB*).
+- For "Missing Component": look carefully for EVERY empty/unpopulated footprint showing bare flat gold, copper, or tinned pad pairs (or multi-pad IC outlines like U5) with NO component body mounted on them. Do NOT stop after 1 or 2 — report ALL visible unpopulated footprints across the entire board.
+- Anti-false-positive rule: NEVER flag a populated component (dark/black IC package, inductor, resistor, or tan/brown MLCC capacitor) as "Missing Component", and NEVER flag healthy shiny solder fillets as defects.
 - Return tight, accurate normalized [ymin, xmin, ymax, xmax] bounding box coordinates in the 0..1000 image space, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
-- Verify FIRST whether the image actually shows a printed circuit board (PCB / PCBA with solder mask, copper traces, pads, or electronic components). If the image does NOT show a PCB (e.g., an earbuds case, phone, hand, face, desk, mug, fabric, or everyday object), return board_status = "INVALID", total_defects = 0, an empty defects array, and inspection_summary stating "Invalid object detected — not a PCB board.".
 - If zero defects from the 5 categories are present across a valid PCB board, return an empty defects array, total_defects = 0, and board_status = "PASS".`;
 
 const AOI_RESPONSE_SCHEMA: Schema = {
@@ -394,9 +394,9 @@ export async function runVisionInspection(params: {
           config: {
             systemInstruction: AOI_SYSTEM_INSTRUCTION,
             temperature: 0.1,
-            maxOutputTokens: modeRequested === "aoi-fast" ? 900 : 1400,
+            maxOutputTokens: modeRequested === "aoi-fast" ? 2200 : 2800,
             thinkingConfig: {
-              thinkingBudget: modeRequested === "aoi-fast" ? 0 : 512,
+              thinkingBudget: modeRequested === "aoi-fast" ? 256 : 768,
             },
             responseMimeType: "application/json",
             responseSchema: AOI_RESPONSE_SCHEMA,

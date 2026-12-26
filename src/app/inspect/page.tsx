@@ -522,10 +522,10 @@ export default function InspectWorkstationPage() {
               el.onerror = () => reject(new Error("Image load failed"));
               el.src = imageUrl;
             });
-            const maxDim = 960;
+            const maxDim = 1280;
             const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-            const w = Math.max(1, Math.round((img.naturalWidth || 960) * scale));
-            const h = Math.max(1, Math.round((img.naturalHeight || 540) * scale));
+            const w = Math.max(1, Math.round((img.naturalWidth || 1280) * scale));
+            const h = Math.max(1, Math.round((img.naturalHeight || 720) * scale));
             const c = document.createElement("canvas");
             c.width = w;
             c.height = h;
@@ -533,7 +533,7 @@ export default function InspectWorkstationPage() {
             if (cx) {
               cx.drawImage(img, 0, 0, w, h);
               const fastBlob = await new Promise<Blob | null>((r) =>
-                c.toBlob(r, "image/jpeg", 0.82),
+                c.toBlob(r, "image/jpeg", 0.88),
               );
               if (fastBlob) uploadBlob = fastBlob;
             }
