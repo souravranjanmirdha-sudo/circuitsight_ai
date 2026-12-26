@@ -370,15 +370,16 @@ export async function runVisionInspection(params: {
   let lastError: unknown;
 
   for (const candidate of candidateModels) {
-    if (Date.now() - startedAt > 25000) {
+    if (modeRequested === "aoi-fast" && Date.now() - startedAt > 25000) {
       break;
     }
     try {
       const execution = await executeWithGeminiKeyRotation(async (apiKey) => {
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: { timeout: 30000 },
-        });
+        const ai = new GoogleGenAI(
+          modeRequested === "aoi-fast"
+            ? { apiKey, httpOptions: { timeout: 30000 } }
+            : { apiKey },
+        );
         return ai.models.generateContent({
           model: candidate,
           contents: [

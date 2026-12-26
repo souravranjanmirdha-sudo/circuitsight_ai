@@ -509,7 +509,10 @@ export default function InspectWorkstationPage() {
       const startedAt = Date.now();
 
       const controller = new AbortController();
-      const requestTimeout = setTimeout(() => controller.abort(), 45000);
+      const requestTimeout =
+        selectedModel === "aoi-fast"
+          ? setTimeout(() => controller.abort(), 45000)
+          : null;
 
       try {
         // Compress large images to max 960px JPEG for sub-2s upload & vision inference
@@ -628,7 +631,7 @@ export default function InspectWorkstationPage() {
           );
         }
       } finally {
-        clearTimeout(requestTimeout);
+        if (requestTimeout) clearTimeout(requestTimeout);
         setIsInspecting(false);
       }
     },
