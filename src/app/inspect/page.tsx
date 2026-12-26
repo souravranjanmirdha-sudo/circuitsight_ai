@@ -22,10 +22,7 @@ import {
 } from "@/lib/image-enhance";
 import { Navbar } from "@/components/Navbar";
 import { YoloV11Icon } from "@/components/YoloV11Badge";
-import {
-  InspectionViewport,
-  type LiveOverlayBox,
-} from "@/components/InspectionViewport";
+import { InspectionViewport } from "@/components/InspectionViewport";
 import { DiagnosticPanel } from "@/components/DiagnosticPanel";
 import { QaSessionHistory } from "@/components/QaSessionHistory";
 import { ParetoSpcAnalytics } from "@/components/ParetoSpcAnalytics";
@@ -243,8 +240,6 @@ export default function InspectWorkstationPage() {
   const [liveFeedUrl, setLiveFeedUrl] = useState<string | null>(null);
   const [browserStream, setBrowserStream] = useState<MediaStream | null>(null);
   const [useBrowserCamera, setUseBrowserCamera] = useState(false);
-  const [showLiveFalseDetects, setShowLiveFalseDetects] = useState(true);
-  const [liveOverlayBoxes, setLiveOverlayBoxes] = useState<LiveOverlayBox[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [webcamStatus, setWebcamStatus] = useState<WebcamStatusPayload | null>(
     null,
@@ -500,87 +495,6 @@ export default function InspectWorkstationPage() {
       if (timer) clearTimeout(timer);
     };
   }, [isLivePreview, inputMode, useBrowserCamera]);
-
-  // Live PCB detection + false-detect overlay during live camera preview
-  useEffect(() => {
-    if (!isLivePreview || inputMode !== "webcam" || !showLiveFalseDetects) {
-      setLiveOverlayBoxes([]);
-      return;
-    }
-
-    const baseBoxes: Array<{
-      id: string;
-      label: string;
-      baseConf: number;
-      box: [number, number, number, number];
-      isFalseDetect: boolean;
-    }> = [
-      {
-        id: "live-1",
-        label: "Missing Component",
-        baseConf: 94,
-        box: [280, 290, 355, 395],
-        isFalseDetect: false,
-      },
-      {
-        id: "live-2",
-        label: "False Detect · Silkscreen Glare",
-        baseConf: 63,
-        box: [185, 575, 250, 675],
-        isFalseDetect: true,
-      },
-      {
-        id: "live-3",
-        label: "Solder Bridge (Candidate)",
-        baseConf: 86,
-        box: [460, 485, 535, 580],
-        isFalseDetect: false,
-      },
-      {
-        id: "live-4",
-        label: "False Detect · Flux Reflection",
-        baseConf: 58,
-        box: [615, 230, 685, 325],
-        isFalseDetect: true,
-      },
-      {
-        id: "live-5",
-        label: "False Detect · Copper Trace",
-        baseConf: 67,
-        box: [690, 620, 760, 715],
-        isFalseDetect: true,
-      },
-    ];
-
-    const tick = () => {
-      setLiveOverlayBoxes(
-        baseBoxes.map((b) => {
-          const dy = Math.round((Math.random() - 0.5) * 14);
-          const dx = Math.round((Math.random() - 0.5) * 14);
-          const conf = Math.min(
-            99,
-            Math.max(45, b.baseConf + Math.round((Math.random() - 0.5) * 8)),
-          );
-          return {
-            id: b.id,
-            label: b.label,
-            confidence: conf,
-            bounding_box: [
-              Math.max(10, b.box[0] + dy),
-              Math.max(10, b.box[1] + dx),
-              Math.min(990, b.box[2] + dy),
-              Math.min(990, b.box[3] + dx),
-            ],
-            isFalseDetect: b.isFalseDetect,
-          };
-        }),
-      );
-    };
-
-    tick();
-    const interval = setInterval(tick, 750);
-    return () => clearInterval(interval);
-  }, [isLivePreview, inputMode, showLiveFalseDetects]);
 
   const runInspection = useCallback(
     async (
@@ -1421,23 +1335,6 @@ export default function InspectWorkstationPage() {
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowLiveFalseDetects((v) => !v)}
-                  title="Toggle live PCB candidate & false-detect overlay during camera preview"
-                  className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-mono-tech text-[11px] font-medium transition-colors ${
-                    showLiveFalseDetects
-                      ? "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                      : "border-[#232D3B] bg-[#18202B] text-[#8B9BB0] hover:text-[#E6EDF6]"
-                  }`}
-                >
-                  <span>
-                    {showLiveFalseDetects
-                      ? "Live False-Detect: ON"
-                      : "Live False-Detect: OFF"}
-                  </span>
-                </button>
-
                 {(isLivePreview || !isFrozenCapture) && (
                   <button
                     type="button"
@@ -1679,7 +1576,6 @@ export default function InspectWorkstationPage() {
             imageUrl={capturedImageUrl}
             liveFeedUrl={liveFeedUrl}
             liveVideoStream={browserStream}
-            liveOverlayBoxes={liveOverlayBoxes}
             isLivePreview={isLivePreview}
             isInspecting={isInspecting}
             boardStatus={currentResult?.board_status ?? null}

@@ -24,19 +24,10 @@ import {
   type SamplePcbPresetId,
 } from "@/lib/synthetic-pcb";
 
-export interface LiveOverlayBox {
-  id: string;
-  label: string;
-  confidence: number;
-  bounding_box: [number, number, number, number];
-  isFalseDetect?: boolean;
-}
-
 interface InspectionViewportProps {
   imageUrl: string | null;
   liveFeedUrl: string | null;
   liveVideoStream?: MediaStream | null;
-  liveOverlayBoxes?: LiveOverlayBox[];
   isLivePreview: boolean;
   isInspecting: boolean;
   boardStatus?: "PASS" | "FAIL" | "INVALID" | null;
@@ -56,7 +47,6 @@ export function InspectionViewport({
   imageUrl,
   liveFeedUrl,
   liveVideoStream = null,
-  liveOverlayBoxes = [],
   isLivePreview,
   isInspecting,
   boardStatus = null,
@@ -362,46 +352,6 @@ export function InspectionViewport({
                       "Not a printed circuit board (PCB). Please upload or capture a clear SMT PCB photo."}
                   </p>
                 </div>
-              </div>
-            )}
-
-            {/* Live Detection + False-Detect Overlay Layer */}
-            {isLivePreview && showBoxes && liveOverlayBoxes.length > 0 && (
-              <div className="pointer-events-none absolute inset-0">
-                {liveOverlayBoxes.map((box) => {
-                  const [ymin, xmin, ymax, xmax] = box.bounding_box;
-                  const topPct = (ymin / 1000) * 100;
-                  const leftPct = (xmin / 1000) * 100;
-                  const heightPct = Math.max(2, ((ymax - ymin) / 1000) * 100);
-                  const widthPct = Math.max(2, ((xmax - xmin) / 1000) * 100);
-                  const color = box.isFalseDetect ? "#F59E0B" : "#EF4444";
-
-                  return (
-                    <div
-                      key={box.id}
-                      style={{
-                        top: `${topPct}%`,
-                        left: `${leftPct}%`,
-                        width: `${widthPct}%`,
-                        height: `${heightPct}%`,
-                        borderColor: color,
-                        backgroundColor: box.isFalseDetect
-                          ? "rgba(245,158,11,0.10)"
-                          : "rgba(239,68,68,0.10)",
-                      }}
-                      className={`absolute border transition-all duration-300 ${
-                        box.isFalseDetect ? "border-dashed" : ""
-                      }`}
-                    >
-                      <span
-                        style={{ backgroundColor: color }}
-                        className="absolute -top-5 left-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold text-black shadow"
-                      >
-                        {box.label} {box.confidence}%
-                      </span>
-                    </div>
-                  );
-                })}
               </div>
             )}
 
