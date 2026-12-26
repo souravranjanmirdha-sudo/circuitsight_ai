@@ -14,7 +14,12 @@ import {
   FlaskConical,
   RotateCcw,
   ScanLine,
+  Sparkles,
 } from "lucide-react";
+import {
+  enhanceCanvasInPlace,
+  enhanceImageFromUrl,
+} from "@/lib/image-enhance";
 import { Navbar } from "@/components/Navbar";
 import { YoloV11Icon } from "@/components/YoloV11Badge";
 import { InspectionViewport } from "@/components/InspectionViewport";
@@ -255,6 +260,9 @@ export default function InspectWorkstationPage() {
 
   const [capturedImageUrl, setCapturedImageUrl] = useState<string | null>(null);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
+  const [isSharpened, setIsSharpened] = useState(false);
+  const [isSharpening, setIsSharpening] = useState(false);
+  const originalCaptureRef = useRef<{ url: string; blob: Blob } | null>(null);
   const [capturedSource, setCapturedSource] = useState<
     "External USB Webcam" | "Local Upload"
   >("External USB Webcam");
@@ -748,19 +756,31 @@ export default function InspectWorkstationPage() {
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
-        const ctx = canvas.getContext("2d");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) {
           throw new Error("Could not initialize canvas for webcam capture.");
         }
         ctx.drawImage(video, 0, 0, width, height);
         video.srcObject = null;
 
-        const rawDataUrl = canvas.toDataURL("image/jpeg", 0.92);
-        const imgBlob = await new Promise<Blob>((resolve, reject) => {
+        const origDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+        const origBlob = await new Promise<Blob>((resolve, reject) => {
           canvas.toBlob(
             (b) => (b ? resolve(b) : reject(new Error("Failed to encode capture."))),
             "image/jpeg",
             0.92,
+          );
+        });
+        originalCaptureRef.current = { url: origDataUrl, blob: origBlob };
+
+        // Auto-sharpen & clear blur on captured frame
+        enhanceCanvasInPlace(canvas, 1.5, 3);
+        const sharpDataUrl = canvas.toDataURL("image/jpeg", 0.94);
+        const sharpBlob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("Failed to encode sharpened capture."))),
+            "image/jpeg",
+            0.94,
           );
         });
 
@@ -768,8 +788,9 @@ export default function InspectWorkstationPage() {
         setIsFrozenCapture(true);
         setIsYoloAnnotatedCapture(false);
         setActiveSampleId(null);
-        setCapturedBlob(imgBlob);
-        setCapturedImageUrl(rawDataUrl);
+        setIsSharpened(true);
+        setCapturedBlob(sharpBlob);
+        setCapturedImageUrl(sharpDataUrl);
         setCapturedSource("External USB Webcam");
         setCurrentResult(null);
         setLastRunMeta(null);
@@ -802,14 +823,19 @@ export default function InspectWorkstationPage() {
       }
 
       const rawDataUrl = payload.image_base64;
-      const imgBlob = await fetch(rawDataUrl).then((r) => r.blob());
+      const origBlob = await fetch(rawDataUrl).then((r) => r.blob());
+      originalCaptureRef.current = { url: rawDataUrl, blob: origBlob };
+
+      // Auto-sharpen & clear blur on captured frame
+      const enhanced = await enhanceImageFromUrl(rawDataUrl, 1.5, 3);
 
       setIsLivePreview(false);
       setIsFrozenCapture(true);
       setIsYoloAnnotatedCapture(false);
       setActiveSampleId(null);
-      setCapturedBlob(imgBlob);
-      setCapturedImageUrl(rawDataUrl);
+      setIsSharpened(true);
+      setCapturedBlob(enhanced.blob);
+      setCapturedImageUrl(enhanced.dataUrl);
       setCapturedSource("External USB Webcam");
       setCurrentResult(null);
       setLastRunMeta(null);
@@ -994,7 +1020,42 @@ export default function InspectWorkstationPage() {
   };
 
   const handleRetakePhoto = () => {
+    originalCaptureRef.current = null;
+    setIsSharpened(false);
     void handleStartLiveFeed();
+  };
+
+  const handleToggleSharpen = async () => {
+    if (!capturedImageUrl || !capturedBlob || isSharpening) return;
+    setIsSharpening(true);
+    try {
+      if (isSharpened && originalCaptureRef.current) {
+        setCapturedImageUrl(originalCaptureRef.current.url);
+        setCapturedBlob(originalCaptureRef.current.blob);
+        setIsSharpened(false);
+      } else {
+        if (!originalCaptureRef.current) {
+          originalCaptureRef.current = {
+            url: capturedImageUrl,
+            blob: capturedBlob,
+          };
+        }
+        const enhanced = await enhanceImageFromUrl(
+          originalCaptureRef.current.url,
+          1.75,
+          2,
+        );
+        setCapturedImageUrl(enhanced.dataUrl);
+        setCapturedBlob(enhanced.blob);
+        setIsSharpened(true);
+      }
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to sharpen image.",
+      );
+    } finally {
+      setIsSharpening(false);
+    }
   };
 
   const handleLocalFile = async (file: File, samplePresetId?: SamplePcbPresetId) => {
@@ -1216,6 +1277,27 @@ export default function InspectWorkstationPage() {
                           : currentResult
                             ? "Re-Scan Defects"
                             : "Scan & Detect Defects"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isInspecting || isSharpening}
+                      onClick={handleToggleSharpen}
+                      title="Toggle edge-preserving Unsharp Mask de-blur & sharpening"
+                      className={`inline-flex items-center gap-1.5 rounded border px-3 py-1.5 font-mono-tech text-xs font-medium transition-colors disabled:opacity-50 ${
+                        isSharpened
+                          ? "border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                          : "border-[#232D3B] bg-[#18202B] text-[#E6EDF6] hover:border-amber-400/40"
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                      <span>
+                        {isSharpening
+                          ? "Sharpening..."
+                          : isSharpened
+                            ? "Blur Cleared (On)"
+                            : "Sharpen & Clear Blur"}
                       </span>
                     </button>
 
