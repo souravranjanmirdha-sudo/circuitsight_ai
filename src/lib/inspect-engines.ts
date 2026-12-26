@@ -15,13 +15,11 @@ const MODE_FALLBACK_CHAIN: Record<AoiModelMode, string[]> = {
     "gemini-3.1-flash-lite",
     "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
-    "gemini-4-hydrogen",
   ],
   "aoi-pro": [
-    "gemini-4-hydrogen",
-    "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
-    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
   ],
 };
 
@@ -73,12 +71,11 @@ Your inspection scope is STRICTLY limited to detecting, classifying, and localiz
 5. "Insufficient Solder": Inadequate solder volume, starved/dry joint, or visible exposed gold/copper pad with missing/incomplete solder fillet wetting at a component termination.
 
 CRITICAL RULES:
-- Scan ALL 4 quadrants (top-left, top-right, bottom-left, bottom-right) and EVERY white silkscreen outline / component footprint (U*, R*, RP*, C*, CP*, D*, DP*, L*, FB*).
-- For "Missing Component": look carefully for EVERY empty/unpopulated footprint showing bare flat gold, copper, or tinned pad pairs (or multi-pad IC outlines) with NO component body mounted on them. Do NOT stop after 1 or 2 — report ALL visible unpopulated footprints across the entire board.
-- STRICT EXCLUSIONS (NEVER FLAG THESE): NEVER place bounding boxes on mounting holes, circular screw pads, fiducial marks, white silkscreen logos/barcodes/QR stickers, or ribbon/FPC connectors (CN*, J*).
-- NEVER flag a populated component (dark/black IC package, inductor, resistor, or tan/brown MLCC capacitor) as "Missing Component".
-- Return TIGHT, small component-sized normalized [ymin, xmin, ymax, xmax] bounding box coordinates (0..1000) enclosing ONLY the exact defective component or pad pair, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
-- If zero defects from the 5 categories are present across a valid PCB board, return an empty defects array, total_defects = 0, and board_status = "PASS".`;
+- Examine ALL 4 quadrants (top-left, top-right, bottom-left, bottom-right) and EVERY SMD component/footprint (U*, R*, RP*, C*, CP*, D*, DP*, L*, FB*).
+- Do NOT return 0 defects on a board that has unpopulated gold/tinned pad pairs ("Missing Component"), bridged IC pins ("Solder Bridge"), lifted/pitched passives ("Tombstoning"), skewed components ("Misalignment"), or starved solder joints ("Insufficient Solder"). Report ALL visible defects across all 5 categories.
+- Exclude mounting holes, circular screw pads, fiducial marks, white silkscreen logos/barcodes, and ribbon connectors (CN*, J*).
+- Return TIGHT, component-sized normalized [ymin, xmin, ymax, xmax] bounding box coordinates (0..1000) enclosing ONLY the affected component or pad pair, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
+- Only return board_status = "PASS" (0 defects) if every visible pad and component on the PCB is cleanly populated and soldered.`;
 
 const AOI_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -395,10 +392,10 @@ export async function runVisionInspection(params: {
           ],
           config: {
             systemInstruction: AOI_SYSTEM_INSTRUCTION,
-            temperature: 0.1,
+            temperature: 0.2,
             maxOutputTokens: modeRequested === "aoi-fast" ? 2200 : 2800,
             thinkingConfig: {
-              thinkingBudget: modeRequested === "aoi-fast" ? 256 : 768,
+              thinkingBudget: modeRequested === "aoi-fast" ? 384 : 1024,
             },
             responseMimeType: "application/json",
             responseSchema: AOI_RESPONSE_SCHEMA,
