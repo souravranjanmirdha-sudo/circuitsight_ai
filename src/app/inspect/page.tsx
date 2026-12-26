@@ -25,6 +25,7 @@ import { YoloV11Icon } from "@/components/YoloV11Badge";
 import { InspectionViewport } from "@/components/InspectionViewport";
 import { DiagnosticPanel } from "@/components/DiagnosticPanel";
 import { QaSessionHistory } from "@/components/QaSessionHistory";
+import { ParetoSpcAnalytics } from "@/components/ParetoSpcAnalytics";
 import {
   SAMPLE_PCB_PRESETS,
   generateSamplePcbFile,
@@ -1492,6 +1493,9 @@ export default function InspectWorkstationPage() {
           onSelectEntry={handleSelectHistoryEntry}
           onClearHistory={handleClearHistory}
         />
+
+        {/* Pareto Analysis & SPC Line Control */}
+        <ParetoSpcAnalytics history={history} />
       </main>
     </div>
   );
