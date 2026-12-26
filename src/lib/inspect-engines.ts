@@ -376,7 +376,7 @@ export async function runVisionInspection(params: {
       const execution = await executeWithGeminiKeyRotation(async (apiKey) => {
         const ai = new GoogleGenAI({
           apiKey,
-          httpOptions: { timeout: 7500 },
+          httpOptions: { timeout: 10000 },
         });
         return ai.models.generateContent({
           model: candidate,

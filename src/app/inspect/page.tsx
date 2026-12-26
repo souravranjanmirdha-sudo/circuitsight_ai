@@ -509,7 +509,7 @@ export default function InspectWorkstationPage() {
       const startedAt = Date.now();
 
       const controller = new AbortController();
-      const requestTimeout = setTimeout(() => controller.abort(), 9500);
+      const requestTimeout = setTimeout(() => controller.abort(), 10000);
 
       try {
         // Compress large images to max 960px JPEG for sub-2s upload & vision inference
