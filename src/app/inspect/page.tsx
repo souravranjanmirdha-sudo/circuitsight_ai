@@ -510,7 +510,7 @@ export default function InspectWorkstationPage() {
       const startedAt = Date.now();
 
       const controller = new AbortController();
-      const requestTimeout = setTimeout(() => controller.abort(), 10000);
+      const requestTimeout = setTimeout(() => controller.abort(), 45000);
 
       try {
         // Compress large images to max 960px JPEG for sub-2s upload & vision inference
@@ -676,7 +676,7 @@ export default function InspectWorkstationPage() {
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
           setErrorBanner(
-            "Verification exceeded 9.5s — please click Scan & Detect Defects again.",
+            "Verification timed out after 45s — please click Scan & Detect Defects again.",
           );
         } else {
           setErrorBanner(

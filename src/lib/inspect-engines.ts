@@ -369,14 +369,14 @@ export async function runVisionInspection(params: {
   let lastError: unknown;
 
   for (const candidate of candidateModels) {
-    if (Date.now() - startedAt > 8000) {
+    if (Date.now() - startedAt > 25000) {
       break;
     }
     try {
       const execution = await executeWithGeminiKeyRotation(async (apiKey) => {
         const ai = new GoogleGenAI({
           apiKey,
-          httpOptions: { timeout: 10000 },
+          httpOptions: { timeout: 30000 },
         });
         return ai.models.generateContent({
           model: candidate,
