@@ -508,15 +508,49 @@ export default function InspectWorkstationPage() {
       setActiveCategoryFilter(null);
       const startedAt = Date.now();
 
+      const controller = new AbortController();
+      const requestTimeout = setTimeout(() => controller.abort(), 9500);
+
       try {
+        // Compress large images to max 960px JPEG for sub-2s upload & vision inference
+        let uploadBlob: Blob = blob;
+        if (blob.size > 150_000) {
+          try {
+            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const el = new Image();
+              el.onload = () => resolve(el);
+              el.onerror = () => reject(new Error("Image load failed"));
+              el.src = imageUrl;
+            });
+            const maxDim = 960;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const w = Math.max(1, Math.round((img.naturalWidth || 960) * scale));
+            const h = Math.max(1, Math.round((img.naturalHeight || 540) * scale));
+            const c = document.createElement("canvas");
+            c.width = w;
+            c.height = h;
+            const cx = c.getContext("2d");
+            if (cx) {
+              cx.drawImage(img, 0, 0, w, h);
+              const fastBlob = await new Promise<Blob | null>((r) =>
+                c.toBlob(r, "image/jpeg", 0.82),
+              );
+              if (fastBlob) uploadBlob = fastBlob;
+            }
+          } catch {
+            // Fall back to original blob
+          }
+        }
+
         const formData = new FormData();
-        formData.append("image", blob, "pcb-capture.jpg");
+        formData.append("image", uploadBlob, "pcb-capture.jpg");
         formData.append("model", selectedModel);
         formData.append("useYolo", String(useYolo));
 
         const res = await fetch("/api/inspect", {
           method: "POST",
           body: formData,
+          signal: controller.signal,
         });
 
         const data = (await res.json()) as InspectionResult & { error?: string };
@@ -580,12 +614,19 @@ export default function InspectWorkstationPage() {
         setHistory((prev) => [entry, ...prev]);
         setActiveHistoryId(entry.id);
       } catch (err) {
-        setErrorBanner(
-          err instanceof Error
-            ? err.message
-            : "Unexpected error during PCB inspection.",
-        );
+        if (err instanceof Error && err.name === "AbortError") {
+          setErrorBanner(
+            "Verification exceeded 9.5s — please click Scan & Detect Defects again.",
+          );
+        } else {
+          setErrorBanner(
+            err instanceof Error
+              ? err.message
+              : "Unexpected error during PCB inspection.",
+          );
+        }
       } finally {
+        clearTimeout(requestTimeout);
         setIsInspecting(false);
       }
     },

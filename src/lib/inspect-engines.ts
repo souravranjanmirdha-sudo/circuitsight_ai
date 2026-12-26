@@ -362,9 +362,15 @@ export async function runVisionInspection(params: {
   let lastError: unknown;
 
   for (const candidate of candidateModels) {
+    if (Date.now() - startedAt > 8000) {
+      break;
+    }
     try {
       const execution = await executeWithGeminiKeyRotation(async (apiKey) => {
-        const ai = new GoogleGenAI({ apiKey });
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { timeout: 7500 },
+        });
         return ai.models.generateContent({
           model: candidate,
           contents: [
@@ -381,10 +387,10 @@ export async function runVisionInspection(params: {
           config: {
             systemInstruction: AOI_SYSTEM_INSTRUCTION,
             temperature: 0.1,
-            maxOutputTokens: modeRequested === "aoi-fast" ? 900 : 2048,
-            ...(modeRequested === "aoi-fast"
-              ? { thinkingConfig: { thinkingBudget: 0 } }
-              : {}),
+            maxOutputTokens: modeRequested === "aoi-fast" ? 900 : 1400,
+            thinkingConfig: {
+              thinkingBudget: modeRequested === "aoi-fast" ? 0 : 512,
+            },
             responseMimeType: "application/json",
             responseSchema: AOI_RESPONSE_SCHEMA,
           },

@@ -4,6 +4,7 @@ import { runVisionInspection, verifyPcbPresence } from "@/lib/inspect-engines";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 10;
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 const SUPPORTED_MIME_TYPES = new Set([
