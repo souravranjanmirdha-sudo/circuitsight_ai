@@ -506,7 +506,6 @@ export default function InspectWorkstationPage() {
       setSelectedDefectIndex(null);
       setActiveCategoryFilter(null);
       const startedAt = Date.now();
-      const MIN_VERIFICATION_MS = 10000;
 
       try {
         const formData = new FormData();
@@ -523,14 +522,6 @@ export default function InspectWorkstationPage() {
         if (!res.ok) {
           throw new Error(
             data.error ?? `Inspection failed with HTTP ${res.status}`,
-          );
-        }
-
-        // Ensure thorough 7-10s optical verification cadence so multi-stage scan completes cleanly
-        const elapsed = Date.now() - startedAt;
-        if (elapsed < MIN_VERIFICATION_MS) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, MIN_VERIFICATION_MS - elapsed),
           );
         }
 

@@ -66,8 +66,7 @@ Your inspection scope is STRICTLY limited to detecting, classifying, and localiz
 5. "Insufficient Solder": Inadequate solder volume, starved/dry joint, or visible exposed gold/copper pad with missing/incomplete solder fillet wetting at a component termination.
 
 CRITICAL RULES:
-- Do NOT stop after finding 1 or 2 defects. Scan every visible component and solder joint across the whole board and report EVERY confirmed defect across all 5 categories.
-- First populate component_inventory_scan by inspecting each visible component/footprint and IC pin row individually.
+- Scan every visible component and solder joint across the whole board and report EVERY confirmed defect across all 5 categories.
 - Ignore normal rosin/no-clean flux sheen, minor surface dust, and healthy concave shiny solder fillets.
 - Return tight, accurate normalized [ymin, xmin, ymax, xmax] bounding box coordinates in the 0..1000 image space, and return confidence as an integer percentage from 0 to 100 (for example 95, NOT 0.95).
 - Verify FIRST whether the image actually shows a printed circuit board (PCB / PCBA with solder mask, copper traces, pads, or electronic components). If the image does NOT show a PCB (e.g., an earbuds case, phone, hand, face, desk, mug, fabric, or everyday object), return board_status = "INVALID", total_defects = 0, an empty defects array, and inspection_summary stating "Invalid object detected — not a PCB board.".
@@ -76,11 +75,6 @@ CRITICAL RULES:
 const AOI_RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
-    component_inventory_scan: {
-      type: Type.STRING,
-      description:
-        "First, scan and list every visible PCB component/footprint and IC pin row across all board quadrants and note any bridge, tombstoning, missing part, misalignment, or insufficient solder.",
-    },
     board_status: {
       type: Type.STRING,
       enum: ["PASS", "FAIL", "INVALID"],
@@ -152,7 +146,6 @@ const AOI_RESPONSE_SCHEMA: Schema = {
     },
   },
   required: [
-    "component_inventory_scan",
     "board_status",
     "total_defects",
     "inspection_summary",
@@ -388,6 +381,10 @@ export async function runVisionInspection(params: {
           config: {
             systemInstruction: AOI_SYSTEM_INSTRUCTION,
             temperature: 0.1,
+            maxOutputTokens: modeRequested === "aoi-fast" ? 900 : 2048,
+            ...(modeRequested === "aoi-fast"
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
             responseMimeType: "application/json",
             responseSchema: AOI_RESPONSE_SCHEMA,
           },
@@ -487,6 +484,7 @@ export async function verifyPcbPresence(params: {
           config: {
             temperature: 0,
             maxOutputTokens: 120,
+            thinkingConfig: { thinkingBudget: 0 },
             responseMimeType: "application/json",
             responseSchema: PCB_VERIFY_SCHEMA,
           },
