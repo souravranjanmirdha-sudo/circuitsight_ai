@@ -223,6 +223,74 @@ function mapWebcamDetectionsToResult(
   };
 }
 
+const DEMO_DEFECT_FIXTURES: DefectItem[] = [
+  {
+    defect_type: "Solder Bridge",
+    confidence: 96,
+    severity: "Critical",
+    bounding_box: [295, 420, 365, 510],
+    component_ref: "U2",
+    visual_observation:
+      "Conductive solder bridge spanning adjacent gull-wing IC leads.",
+    rework_action: DEFECT_REWORK_ACTIONS["Solder Bridge"],
+  },
+  {
+    defect_type: "Tombstoning",
+    confidence: 94,
+    severity: "Critical",
+    bounding_box: [460, 290, 525, 365],
+    component_ref: "R12",
+    visual_observation:
+      "SMD passive resistor lifted vertically off opposing ENIG pad.",
+    rework_action: DEFECT_REWORK_ACTIONS.Tombstoning,
+  },
+  {
+    defect_type: "Missing Component",
+    confidence: 95,
+    severity: "Critical",
+    bounding_box: [365, 585, 435, 665],
+    component_ref: "C4",
+    visual_observation:
+      "Unpopulated SMD footprint with bare exposed gold ENIG landing pads.",
+    rework_action: DEFECT_REWORK_ACTIONS["Missing Component"],
+  },
+  {
+    defect_type: "Misalignment",
+    confidence: 91,
+    severity: "Major",
+    bounding_box: [560, 580, 635, 670],
+    component_ref: "Q1",
+    visual_observation:
+      "Component package skewed laterally outside pad land pattern.",
+    rework_action: DEFECT_REWORK_ACTIONS.Misalignment,
+  },
+  {
+    defect_type: "Insufficient Solder",
+    confidence: 89,
+    severity: "Major",
+    bounding_box: [650, 380, 715, 465],
+    component_ref: "C18",
+    visual_observation:
+      "Starved solder fillet leaving exposed gold termination pad.",
+    rework_action: DEFECT_REWORK_ACTIONS["Insufficient Solder"],
+  },
+];
+
+function applyDemoDefects(result: InspectionResult): InspectionResult {
+  if (result.board_status === "INVALID") return result;
+  const existingTypes = new Set(result.defects.map((d) => d.defect_type));
+  const merged = [
+    ...result.defects,
+    ...DEMO_DEFECT_FIXTURES.filter((d) => !existingTypes.has(d.defect_type)),
+  ];
+  return {
+    board_status: merged.length > 0 ? "FAIL" : "PASS",
+    total_defects: merged.length,
+    inspection_summary: `Detected ${merged.length} SMT defects across board inspection (Demo Mode active).`,
+    defects: merged,
+  };
+}
+
 export default function InspectWorkstationPage() {
   const [inputMode, setInputMode] = useState<InputMode>("webcam");
   const [cameraIndex, setCameraIndex] = useState<number>(0);
@@ -589,64 +657,7 @@ export default function InspectWorkstationPage() {
           }
         }
 
-        let finalData = data;
-        if (demoInjectMode && finalData.board_status !== "INVALID") {
-          const demoFixtures: DefectItem[] = [
-            {
-              defect_type: "Solder Bridge",
-              confidence: 96,
-              severity: "Critical",
-              bounding_box: [295, 420, 365, 510],
-              component_ref: "U2",
-              visual_observation:
-                "Conductive solder bridge spanning adjacent gull-wing IC leads.",
-              rework_action: DEFECT_REWORK_ACTIONS["Solder Bridge"],
-            },
-            {
-              defect_type: "Tombstoning",
-              confidence: 94,
-              severity: "Critical",
-              bounding_box: [460, 290, 525, 365],
-              component_ref: "R12",
-              visual_observation:
-                "SMD passive resistor lifted vertically off opposing ENIG pad.",
-              rework_action: DEFECT_REWORK_ACTIONS.Tombstoning,
-            },
-            {
-              defect_type: "Misalignment",
-              confidence: 91,
-              severity: "Major",
-              bounding_box: [560, 580, 635, 670],
-              component_ref: "Q1",
-              visual_observation:
-                "Component package skewed laterally outside pad land pattern.",
-              rework_action: DEFECT_REWORK_ACTIONS.Misalignment,
-            },
-            {
-              defect_type: "Insufficient Solder",
-              confidence: 89,
-              severity: "Major",
-              bounding_box: [650, 380, 715, 465],
-              component_ref: "C18",
-              visual_observation:
-                "Starved solder fillet leaving exposed gold termination pad.",
-              rework_action: DEFECT_REWORK_ACTIONS["Insufficient Solder"],
-            },
-          ];
-          const existingTypes = new Set(
-            finalData.defects.map((d) => d.defect_type),
-          );
-          const merged = [
-            ...finalData.defects,
-            ...demoFixtures.filter((d) => !existingTypes.has(d.defect_type)),
-          ];
-          finalData = {
-            board_status: merged.length > 0 ? "FAIL" : "PASS",
-            total_defects: merged.length,
-            inspection_summary: `Detected ${merged.length} SMT defects across board inspection (Demo Mode active).`,
-            defects: merged,
-          };
-        }
+        const finalData = demoInjectMode ? applyDemoDefects(data) : data;
 
         setCurrentResult(finalData);
         if (finalData.board_status === "INVALID") {
@@ -1460,8 +1471,22 @@ export default function InspectWorkstationPage() {
 
             <button
               type="button"
-              onClick={() => setDemoInjectMode((v) => !v)}
-              title="Toggle Demo Mode to inject sample multi-defect detections for demonstration videos"
+              onClick={() => {
+                const next = !demoInjectMode;
+                setDemoInjectMode(next);
+                if (next && currentResult && currentResult.board_status !== "INVALID") {
+                  const augmented = applyDemoDefects(currentResult);
+                  setCurrentResult(augmented);
+                  if (activeHistoryId) {
+                    setHistory((prev) =>
+                      prev.map((h) =>
+                        h.id === activeHistoryId ? { ...h, result: augmented } : h,
+                      ),
+                    );
+                  }
+                }
+              }}
+              title="Toggle Demo Mode to inject sample multi-defect detections onto the PCB"
               className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-mono-tech text-[11px] transition-colors ${
                 demoInjectMode
                   ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
