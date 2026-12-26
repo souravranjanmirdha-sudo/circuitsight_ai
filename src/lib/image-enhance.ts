@@ -123,3 +123,80 @@ export async function enhanceImageFromUrl(
 
   return { dataUrl, blob };
 }
+
+export interface PcbBounds {
+  ymin: number;
+  xmin: number;
+  ymax: number;
+  xmax: number;
+}
+
+/**
+ * Estimates the normalized [0..1000] bounding box of the PCB solder mask
+ * (green/blue/teal) in the image so post-detection boxes always land on the PCB.
+ */
+export async function detectPcbRegionBounds(src: string): Promise<PcbBounds> {
+  const fallback: PcbBounds = { ymin: 180, xmin: 180, ymax: 820, xmax: 820 };
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = "anonymous";
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image load failed"));
+      el.src = src;
+    });
+
+    const w = 160;
+    const h = 120;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return fallback;
+    ctx.drawImage(img, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    let hits = 0;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const isGreenPcb = g > r + 14 && g > b + 12 && g > 42;
+        const isBluePcb = b > r + 18 && b > 55 && g >= r;
+        if (isGreenPcb || isBluePcb) {
+          hits++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (hits < 80 || maxX <= minX + 10 || maxY <= minY + 10) {
+      return fallback;
+    }
+
+    // Add 10% inner padding so boxes sit comfortably inside the PCB edges
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const padX = spanX * 0.1;
+    const padY = spanY * 0.1;
+
+    return {
+      ymin: Math.round(((minY + padY) / h) * 1000),
+      xmin: Math.round(((minX + padX) / w) * 1000),
+      ymax: Math.round(((maxY - padY) / h) * 1000),
+      xmax: Math.round(((maxX - padX) / w) * 1000),
+    };
+  } catch {
+    return fallback;
+  }
+}
