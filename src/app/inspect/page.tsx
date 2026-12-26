@@ -1504,6 +1504,12 @@ export default function InspectWorkstationPage() {
             liveVideoStream={browserStream}
             isLivePreview={isLivePreview}
             isInspecting={isInspecting}
+            boardStatus={currentResult?.board_status ?? null}
+            invalidReason={
+              currentResult?.board_status === "INVALID"
+                ? currentResult.inspection_summary
+                : null
+            }
             defects={currentResult?.defects ?? []}
             selectedDefectIndex={selectedDefectIndex}
             activeCategoryFilter={activeCategoryFilter}

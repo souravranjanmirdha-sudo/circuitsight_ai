@@ -30,6 +30,8 @@ interface InspectionViewportProps {
   liveVideoStream?: MediaStream | null;
   isLivePreview: boolean;
   isInspecting: boolean;
+  boardStatus?: "PASS" | "FAIL" | "INVALID" | null;
+  invalidReason?: string | null;
   defects: DefectItem[];
   selectedDefectIndex: number | null;
   activeCategoryFilter: DefectType | null;
@@ -47,6 +49,8 @@ export function InspectionViewport({
   liveVideoStream = null,
   isLivePreview,
   isInspecting,
+  boardStatus = null,
+  invalidReason = null,
   defects,
   selectedDefectIndex,
   activeCategoryFilter,
@@ -331,6 +335,24 @@ export function InspectionViewport({
                 }}
                 className="max-h-[calc(100vh-18rem)] w-auto max-w-full rounded-sm object-contain shadow-2xl"
               />
+            )}
+
+            {/* Invalid Picture Overlay */}
+            {!isLivePreview && !isInspecting && boardStatus === "INVALID" && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-sm border-2 border-red-500/80 bg-red-950/60 backdrop-blur-[2px]">
+                <div className="mx-4 max-w-sm rounded-lg border border-red-500/60 bg-[#131922]/95 px-5 py-4 text-center shadow-2xl">
+                  <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full border border-red-500/40 bg-red-500/15">
+                    <AlertTriangle className="h-5 w-5 text-red-400" />
+                  </div>
+                  <p className="font-mono-tech text-xs font-bold tracking-wider text-red-300 uppercase">
+                    Invalid Picture
+                  </p>
+                  <p className="mt-1 text-xs text-[#C6D1DE]">
+                    {invalidReason ||
+                      "Not a printed circuit board (PCB). Please upload or capture a clear SMT PCB photo."}
+                  </p>
+                </div>
+              </div>
             )}
 
             {/* Bounding Box Defect Overlay Layer (aligned 1:1 with the rendered image) */}
